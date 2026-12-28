@@ -1,0 +1,88 @@
+name: CD
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      release-tag: ${{ github.event.release.tag_name }}
+
+  github:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-client
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-client-per-version
+          path: dist
+      - name: Attach all JARs to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          # 重试时只补传缺少的文件，同名但内容不同则停止。
+          assets=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets")
+          missing=()
+          for file in dist/*.jar; do
+            digest=$(jq -r --arg name "${file##*/}" '.[][] | select(.name == $name) | .digest' <<< "$assets")
+            if [[ -z "$digest" ]]; then
+              missing+=("$file")
+            elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)" ]]; then
+              echo "::error::Cannot verify existing release asset $file"
+              exit 1
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            gh release upload "$TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+
+  publish:
+    name: Publish to ${{ matrix.platform }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: MODRINTH
+            project: ${{ vars.MODRINTH_PROJECT_ID }}
+            token: MODRINTH_TOKEN
+            quickshulker: ${{ vars.MODRINTH_QUICKSHULKER }}
+          - platform: CURSEFORGE
+            project: ${{ vars.CURSEFORGE_PROJECT_ID }}
+            token: CURSEFORGE_TOKEN
+            quickshulker: ${{ vars.CURSEFORGE_QUICKSHULKER }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-client
+          path: dist
+      - name: Publish the universal JAR
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PROJECT_ID: ${{ matrix.project }}
+          TOKEN: ${{ secrets[matrix.token] }}
+          QUICKSHULKER: ${{ matrix.quickshulker }}
+        run: python3 .github/scripts/publish.py

@@ -3,6 +3,10 @@
 </h1>
 
 <p align="center">
+  <strong>简体中文</strong> · <a href="README-EN.md">English</a>
+</p>
+
+<p align="center">
   这是一个<strong>纯客户端</strong>的模组，基于<code>masalib</code>，实现了更方便的操作与对其他模组的联动兼容
 </p>
 
