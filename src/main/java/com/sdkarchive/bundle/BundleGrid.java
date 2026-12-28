@@ -33,6 +33,7 @@ final class BundleGrid extends AbstractWidget {
 	private final BitSet pressed = new BitSet();
 	private List<Entry> sources = List.of();
 	private List<TerminalCell> results = List.of();
+	private List<TerminalCell> afterDrag;
 	int page;
 	boolean insertFailed;
 
@@ -49,8 +50,25 @@ final class BundleGrid extends AbstractWidget {
 		pressed.clear();
 		sources = entries;
 		String language = Minecraft.getInstance().getLanguageManager().getSelected();
-		results = TerminalCell.arrange(entries, (TerminalSort) ClientConfig.SORT.getOptionListValue(),
-				ClientConfig.STACK_ITEMS.getBooleanValue(), Locale.forLanguageTag(language.replace('_', '-')));
+		boolean stacked = ClientConfig.STACK_ITEMS.getBooleanValue();
+		var updated = TerminalCell.arrange(entries, (TerminalSort) ClientConfig.SORT.getOptionListValue(),
+				stacked, Locale.forLanguageTag(language.replace('_', '-')));
+		if (panel.taking()) {
+			// 拖出时只更新本页各格的数量，已取空的格子留空，松键后再补位。
+			afterDrag = updated;
+			int start = page * columns * ROWS;
+			for (int i = start; i < Math.min(start + columns * ROWS, results.size()); i++) {
+				var cell = results.get(i);
+				if (cell != null) {
+					var source = cell.entry();
+					boolean merged = stacked && source.stack().isStackable();
+					results.set(i, updated.stream().filter(next -> (merged || sameSlot(next.entry(), source))
+							&& ItemStack.isSameItemSameComponents(next.entry().stack(), source.stack())).findFirst().orElse(null));
+				}
+			}
+		} else {
+			results = updated;
+		}
 		insertFailed = false;
 		if (reset) {
 			page = 0;
@@ -82,11 +100,12 @@ final class BundleGrid extends AbstractWidget {
 	}
 
 	Entry entry(int index) {
-		return index >= 0 && index < results.size() ? results.get(index).entry() : null;
+		var cell = index >= 0 && index < results.size() ? results.get(index) : null;
+		return cell == null ? null : cell.entry();
 	}
 
 	void markPressed(int index) {
-		if (ShulkerTransfer.waiting(screen)) {
+		if (ShulkerTransfer.waiting(screen) || panel.taking()) {
 			pressed.set(index);
 		}
 	}
@@ -95,19 +114,35 @@ final class BundleGrid extends AbstractWidget {
 		pressed.clear();
 	}
 
-	// 排序或翻页后，按盒子所在槽和盒内原格找回目标。
+	void endDrag() {
+		clearPressed();
+		if (afterDrag != null) {
+			results = afterDrag;
+			afterDrag = null;
+		}
+	}
+
+	// 潜影盒有固定格子，收纳袋取出后剩余物品会前移。
+	private static boolean sameSlot(Entry current, Entry source) {
+		return current.bag().slot() == source.bag().slot()
+				&& (source.bag().box() == null || current.index() == source.index());
+	}
+
 	Entry resolve(Entry source) {
 		for (var entry : sources) {
-			if (entry.bag().slot() == source.bag().slot() && entry.index() == source.index()
-					&& ItemStack.isSameItemSameComponents(entry.stack(), source.stack())) {
+			if (sameSlot(entry, source) && ItemStack.isSameItemSameComponents(entry.stack(), source.stack())) {
 				return entry;
 			}
 		}
 		return null;
 	}
 
-	// 双击跨页收集，范围与当前筛选结果一致。
+	// 取出范围跨页，仍受当前容器与搜索条件限制。
 	List<Entry> matching(ItemStack stack) {
+		if (stack == null) {
+			// 全部转移按原顺序逐组检查，旧版取走袋口一组后下一组才变为可取。
+			return sources;
+		}
 		return sources.stream().filter(Entry::canTake)
 				.filter(entry -> ItemStack.isSameItemSameComponents(entry.stack(), stack)).toList();
 	}

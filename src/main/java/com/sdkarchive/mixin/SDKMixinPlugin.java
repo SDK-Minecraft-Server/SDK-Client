@@ -11,6 +11,9 @@ import java.util.Set;
 public final class SDKMixinPlugin implements IMixinConfigPlugin {
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (targetClassName.startsWith("fi.dy.masa.itemscroller.")) {
+			return FabricLoader.getInstance().isModLoaded("itemscroller");
+		}
 		if (mixinClassName.endsWith(".QuickShulkerMenuMixin")) {
 			return FabricLoader.getInstance().isModLoaded("quickshulker");
 		}

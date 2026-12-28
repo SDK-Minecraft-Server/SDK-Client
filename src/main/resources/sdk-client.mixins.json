@@ -4,6 +4,8 @@
 	"plugin": "com.sdkarchive.mixin.SDKMixinPlugin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"ItemScrollerInputMixin",
+		"ItemScrollerKeysMixin",
 		"LitematicaEasyPlaceMixin",
 		"RewrittenEasyPlaceMixin",
 		"QuickShulkerMenuMixin",

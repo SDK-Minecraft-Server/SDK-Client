@@ -19,6 +19,7 @@
 
 - **Litematica** [Modrinth](https://modrinth.com/mod/litematica)
 - **QuickShulker** [GitHub](https://github.com/MoRanpcy/quickshulker)
+- **Item Scroller** [Modrinth](https://modrinth.com/mod/item-scroller)
 
 ## License
 

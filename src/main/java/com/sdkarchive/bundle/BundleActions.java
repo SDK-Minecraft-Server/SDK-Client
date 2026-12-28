@@ -176,27 +176,27 @@ final class BundleActions extends StorageActions {
 		}
 	}
 
-	void quickStore(Bag selected, Slot source, ItemStack match) {
+	@Override
+	void storeSlots(Bag selected, List<Slot> sources, Amount amount) {
 		withFreeCursor(reserved -> {
-			if (match == null) {
-				storeFrom(selected, source);
-			} else {
-				for (Slot slot : storage) {
-					if (slot != reserved && ItemStack.isSameItemSameComponents(slot.getItem(), match)) {
-						storeFrom(selected, slot);
-					}
+			for (var slot : sources) {
+				if (slot != reserved && canStore(slot)) {
+					storeFrom(selected, slot, amount);
 				}
 			}
 		});
 	}
 
-	private void storeFrom(Bag selected, Slot source) {
+	private void storeFrom(Bag selected, Slot source, Amount amount) {
 		if (!menu.getCarried().isEmpty() || !source.hasItem() || !source.isActive() || !source.allowModification(client.player)) {
+			return;
+		}
+		if (amount == Amount.LEAVE_ONE && source.getItem().getCount() <= 1) {
 			return;
 		}
 		// 全部模式连续填袋，装不下的部分放回原格。
 		for (Bag bag : inventory.bags()) {
-			if (selected != null && selected != bag) {
+			if (selected != null && selected.slot() != bag.slot()) {
 				continue;
 			}
 			if (menu.getCarried().isEmpty()) {
@@ -204,6 +204,13 @@ final class BundleActions extends StorageActions {
 					continue;
 				}
 				click(source, 0);
+				if (amount == Amount.ONE) {
+					place(bag, null, true);
+					break;
+				}
+				if (amount == Amount.LEAVE_ONE) {
+					click(source, 1);
+				}
 			}
 			insert(bag);
 			if (menu.getCarried().isEmpty()) {
@@ -215,23 +222,41 @@ final class BundleActions extends StorageActions {
 		}
 	}
 
-	void quickTake(List<Entry> entries) {
+	@Override
+	void quickTake(List<Entry> entries, Amount amount, Slot preferred) {
 		if (entries.isEmpty()) {
 			return;
 		}
 		withFreeCursor(reserved -> {
 			for (Entry entry : entries) {
-				moveToInventory(entry, reserved);
+				var bag = entry.bag();
+				var contents = bag.slot().getItem().get(DataComponents.BUNDLE_CONTENTS);
+				if (entries.size() > 1 && contents != null && !contents.equals(bag.contents())) {
+					// 同袋的前一组已经取走，按物品和组件重新定位。
+					var current = new Bag(bag.number(), bag.slot(), contents, null);
+					var items = current.items();
+					for (int i = 0; i < items.size(); i++) {
+						if (ItemStack.matches(items.get(i), entry.stack())) {
+							moveToInventory(new Entry(current, i, items.get(i)), reserved, amount, preferred);
+							break;
+						}
+					}
+				} else {
+					moveToInventory(entry, reserved, amount, preferred);
+				}
 			}
 		});
 	}
 
-	private void moveToInventory(Entry entry, Slot reserved) {
+	private void moveToInventory(Entry entry, Slot reserved, Amount amount, Slot preferred) {
 		// 和箱子一样，从快捷栏末端开始，先合并再找空位。
 		var stack = entry.stack();
+		if (amount == Amount.LEAVE_ONE && stack.getCount() <= 1) {
+			return;
+		}
 		boolean picked = false;
 		for (int pass = 0; pass < 2; pass++) {
-			for (Slot slot : storage.reversed()) {
+			for (Slot slot : preferred == null ? storage.reversed() : List.of(preferred)) {
 				if (slot == reserved || !slot.isActive() || !slot.mayPlace(stack) || slot.hasItem() != (pass == 0)) {
 					continue;
 				}
@@ -239,12 +264,23 @@ final class BundleActions extends StorageActions {
 						|| slot.getItem().getCount() >= slot.getMaxStackSize(stack))) {
 					continue;
 				}
+				if (amount == Amount.LEAVE_ONE && !slot.allowModification(client.player)) {
+					continue;
+				}
 				if (!picked && !take(entry)) {
 					return;
 				}
 				picked = true;
-				click(slot, 0);
+				click(slot, amount == Amount.ONE && stack.getCount() > 1 ? 1 : 0);
 				if (menu.getCarried().isEmpty()) {
+					// 整组放得下时从最后一格存回一件。满背包也可借用该格本身分堆。
+					if (amount == Amount.LEAVE_ONE) {
+						storeFrom(entry.bag(), slot, Amount.ONE);
+					}
+					return;
+				}
+				if (amount == Amount.ONE) {
+					insert(entry.bag());
 					return;
 				}
 			}
@@ -260,7 +296,7 @@ final class BundleActions extends StorageActions {
 				continue;
 			}
 			if (entry == null) {
-				storeFrom(selected, target);
+				storeFrom(selected, target, Amount.STACK);
 			} else if (target.mayPlace(entry.stack()) && target.getMaxStackSize(entry.stack()) >= entry.stack().getCount()) {
 				swapWith(entry, target);
 			}

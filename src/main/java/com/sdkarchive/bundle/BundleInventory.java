@@ -107,6 +107,14 @@ final class BundleInventory {
 		return stack.getItem() instanceof BlockItem item && item.getBlock() instanceof ShulkerBoxBlock;
 	}
 
+	static int selectedSlot(Inventory inventory) {
+		//#if MC >= 12105
+		return inventory.getSelectedSlot();
+		//#else
+		//$$ return inventory.selected;
+		//#endif
+	}
+
 	private static Set<String> names(List<String> entries) {
 		return entries.stream().filter(name -> !name.isBlank()).collect(Collectors.toUnmodifiableSet());
 	}
