@@ -1,0 +1,12 @@
+{
+	"required": false,
+	"package": "com.sdkarchive.mixin",
+	"plugin": "com.sdkarchive.mixin.SDKMixinPlugin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"LitematicaEasyPlaceMixin",
+		"RewrittenEasyPlaceMixin",
+		"QuickShulkerMenuMixin",
+		"ShulkerSoundMixin"
+	]
+}

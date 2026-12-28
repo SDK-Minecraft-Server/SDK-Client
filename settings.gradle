@@ -1,0 +1,36 @@
+import groovy.json.JsonSlurper
+
+pluginManagement {
+	repositories {
+		maven {
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			url = 'https://jitpack.io'
+			content { includeGroupAndSubgroups('com.github.Fallen-Breath') }
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+
+	resolutionStrategy {
+		eachPlugin {
+			if (requested.id.id == 'com.replaymod.preprocess') {
+				useModule("com.github.Fallen-Breath:preprocessor:${requested.version}")
+			}
+		}
+	}
+}
+
+rootProject.name = mod_id
+
+// 每个游戏版本独立建项目，共用构建脚本。
+gradle.ext.minecraftVersions = new JsonSlurper().parse(file('settings.json')).versions
+gradle.minecraftVersions.each { mc ->
+	include(mc)
+	def target = project(":${mc}")
+	target.projectDir = file("versions/${mc}")
+	target.buildFileName = '../../common.gradle'
+}
+
+include('ModWrapper')

@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "${id}",
+	"version": "${version}",
+	"name": "${name}",
+	"license": "LGPL-3.0-only",
+	"icon": "assets/${id}/icon.png",
+	"environment": "client",
+	"mixins": ["sdk-client.mixins.json"],
+	"entrypoints": {
+		"main": [
+			"com.sdkarchive.SDKClient"
+		]
+	},
+	"suggests": {
+		"litematica": "*",
+		"quickshulker": "*"
+	},
+	"depends": {
+		"fabricloader": ">=${loader}",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*",
+		"malilib": "*"
+	}
+}

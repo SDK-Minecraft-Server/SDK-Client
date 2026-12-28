@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "${id}-wrapper",
+	"version": "${version}",
+	"name": "${name} Wrapper",
+	"license": "LGPL-3.0-only",
+	"environment": "client",
+	"jars": ${jars},
+	"depends": {
+		"fabricloader": ">=${loader}",
+		"minecraft": ${minecraft},
+		"malilib": "*",
+		"${id}": "${version}"
+	},
+	"custom": {
+		"modmenu": {
+			"badges": ["library"]
+		}
+	}
+}

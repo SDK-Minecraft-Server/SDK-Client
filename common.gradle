@@ -1,0 +1,117 @@
+// 1.21 系列需要重映射，26 系列直接使用官方名称。
+def remap = project.mcVersion < 260000
+def javaVersion = remap ? 21 : 25
+def minecraftVersion = project.name
+
+apply plugin: remap ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+apply plugin: 'com.replaymod.preprocess'
+apply plugin: 'maven-publish'
+
+base.archivesName = "${rootProject.name}-mc${minecraftVersion}"
+ext.releaseJar = tasks.named(remap ? 'remapJar' : 'jar')
+
+repositories {
+	exclusiveContent {
+		forRepository {
+			ivy {
+				name = 'QuickShulkerReleases'
+				url = 'https://github.com/MoRanpcy/quickshulker/releases/download'
+				patternLayout { artifact('[revision]/[artifact]-[revision](-[classifier]).[ext]') }
+				metadataSources { artifact() }
+			}
+		}
+		filter { includeModule('net.kyrptonaught', 'quickshulker') }
+	}
+	exclusiveContent {
+		forRepository {
+			maven { url = 'https://maven.fallenbreath.me/releases' }
+		}
+		filter { includeModule('me.fallenbreath', 'conditional-mixin-fabric') }
+	}
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = 'Modrinth'
+				url = 'https://api.modrinth.com/maven'
+			}
+		}
+		filter {
+			includeModule('maven.modrinth', 'malilib')
+			includeModule('maven.modrinth', 'litematica')
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraftVersion}"
+	if (remap) {
+		mappings loom.officialMojangMappings()
+	}
+	def modConfig = remap ? 'modImplementation' : 'implementation'
+	add(modConfig, "net.fabricmc:fabric-loader:${loader_version}")
+	add(modConfig, "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}")
+	add(modConfig, "maven.modrinth:malilib:${malilib_version}")
+
+	// 联动模组仅供 IDE 和开发客户端使用，不随模组发布。
+	def compileMod = remap ? 'modCompileOnly' : 'compileOnly'
+	def runMod = remap ? 'modLocalRuntime' : 'localRuntime'
+	def litematica = "maven.modrinth:litematica:${litematica_version}"
+	add(compileMod, litematica)
+	if (providers.gradleProperty('withLitematica').getOrElse('true').toBoolean()) {
+		add(runMod, litematica)
+	}
+	def quickShulker = "net.kyrptonaught:quickshulker:${quickshulker_version}"
+	add(compileMod, quickShulker)
+	if (providers.gradleProperty('withQuickShulker').getOrElse('true').toBoolean()) {
+		add(runMod, quickShulker)
+		// 旧版 Loom 重映射时会移除 QuickShulker 内嵌的依赖。
+		if (remap) {
+			localRuntime 'me.fallenbreath:conditional-mixin-fabric:0.6.4'
+		}
+	}
+}
+
+loom {
+	runConfigs.configureEach {
+		ideConfigGenerated = true
+	}
+}
+
+java {
+	sourceCompatibility = JavaVersion.toVersion(javaVersion)
+	targetCompatibility = JavaVersion.toVersion(javaVersion)
+	withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = javaVersion
+}
+
+processResources {
+	def properties = [
+		id: project.mod_id,
+		name: project.mod_name,
+		version: "${project.version}+mc${minecraftVersion}",
+		minecraft: project.findProperty('minecraft_support_version') ?: minecraftVersion,
+		loader: project.loader_version,
+		java: javaVersion
+	]
+	inputs.properties(properties)
+	filesMatching('fabric.mod.json') {
+		expand properties
+	}
+}
+
+tasks.withType(Jar).configureEach {
+	from(rootProject.file('LICENSE'), rootProject.file('COPYING'))
+}
+
+publishing {
+	publications {
+		mavenJava(MavenPublication) {
+			from components.java
+			artifactId = base.archivesName.get()
+		}
+	}
+}

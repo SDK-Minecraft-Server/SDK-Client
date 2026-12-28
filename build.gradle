@@ -1,0 +1,38 @@
+plugins {
+	id 'base'
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+	id 'com.replaymod.preprocess' version "${preprocessor_version}"
+}
+
+allprojects {
+	group = maven_group
+	version = mod_version
+}
+
+preprocess {
+	strictExtraMappings = false
+	// 按版本顺序连接预处理节点，按需加载相邻版本的映射。
+	def previous
+	gradle.minecraftVersions.each { mc ->
+		def (major, minor, patch) = mc.tokenize('.').collect { it.toInteger() }
+		def number = major * 10000 + minor * 100 + (patch ?: 0)
+		def node = createNode(mc, number, 'official')
+		project(":${mc}").ext.mcVersion = number
+		if (previous) {
+			def mapping = file("versions/mapping-${previous.project}-${mc}.txt")
+			previous.link(node, mapping.isFile() ? mapping : null)
+		}
+		previous = node
+	}
+}
+
+tasks.register('collectJars', Sync) {
+	into layout.buildDirectory.dir('libs')
+	gradle.minecraftVersions.each { mc ->
+		from project(":${mc}").releaseJar
+	}
+}
+
+assemble.dependsOn ':ModWrapper:jar'
+check.dependsOn subprojects.collect { "${it.path}:check" }

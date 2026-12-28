@@ -1,0 +1,35 @@
+import groovy.json.JsonOutput
+
+plugins {
+	id 'base'
+}
+
+def wrapper = tasks.register('jar', Jar) {
+	archiveBaseName = project.mod_id
+	destinationDirectory = layout.buildDirectory.dir('libs')
+	// 将各版本的独立包路径写入 Fabric 嵌套依赖清单。
+	def jars = gradle.minecraftVersions.collect { mc ->
+		def archive = project(":${mc}").releaseJar.get()
+		[file: "META-INF/jars/${archive.archiveFileName.get()}"]
+	}
+	def metadata = [
+		id: project.mod_id,
+		name: project.mod_name,
+		version: project.version,
+		loader: project.loader_version,
+		minecraft: JsonOutput.toJson(gradle.minecraftVersions),
+		jars: JsonOutput.toJson(jars)
+	]
+	inputs.properties(metadata)
+	from('src/main/resources') {
+		filesMatching('fabric.mod.json') {
+			expand metadata
+		}
+	}
+	from(rootProject.tasks.named('collectJars')) {
+		into 'META-INF/jars'
+	}
+	from(rootProject.file('LICENSE'), rootProject.file('COPYING'))
+}
+
+assemble.dependsOn wrapper
