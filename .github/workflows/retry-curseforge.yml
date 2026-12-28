@@ -1,0 +1,56 @@
+name: Retry CurseForge
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布的 GitHub Release 标签（例如 0.1.0）
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Download and verify the published universal JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v?[0-9]+(\.[0-9]+)*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid release tag"
+            exit 1
+          fi
+          jar="sdk-client-${TAG#v}.jar"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          digest=$(jq -er --arg tag "$TAG" --arg jar "$jar" '
+            select(.draft == false and .tag_name == $tag)
+            | .assets[] | select(.name == $jar) | .digest
+          ' release.json) || {
+            echo "::error::Published release or verified asset $jar not found"
+            exit 1
+          }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$jar" --dir dist
+          if [[ "$digest" != "sha256:$(sha256sum "dist/$jar" | cut -d ' ' -f 1)" ]]; then
+            echo "::error::Cannot verify release asset $jar"
+            exit 1
+          fi
+      - name: Publish only to CurseForge
+        env:
+          RELEASE_FILE: release.json
+          PLATFORM: CURSEFORGE
+          PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          QUICKSHULKER: ${{ vars.CURSEFORGE_QUICKSHULKER }}
+        run: python3 .github/scripts/publish.py

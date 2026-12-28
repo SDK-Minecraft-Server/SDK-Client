@@ -55,14 +55,38 @@ def publish_modrinth(project, jar, version, versions, channel, notes, quickshulk
                    "--form", f"file=@{jar};type=application/java-archive")
 
 
+def curseforge_version_ids(versions, tags, types):
+    # 模组、Bukkit 插件和附加包可能有同名版本，必须先匹配分类。
+    slugs = {item["id"]: item["slug"] for item in types}
+    expected = dict.fromkeys(versions, "minecraft")
+    expected.update(Fabric="modloader", Client="environment")
+    ids = {}
+    for tag in tags:
+        name = tag["name"]
+        if name not in expected:
+            continue
+        type_id = tag["gameVersionTypeID"]
+        slug = slugs.get(type_id, "")
+        # 只匹配正式版分类，如 minecraft_1.21、minecraft-26-1。
+        category = "minecraft" if re.fullmatch(r"minecraft[-_]\d+(?:[-.]\d+)*", slug) else slug
+        if category != expected[name]:
+            print(f"忽略 CurseForge 同名项 {name}，ID {tag['id']}，分类 {slug or type_id}")
+            continue
+        if name in ids and ids[name] != tag["id"]:
+            raise ValueError(f"CurseForge 的 {name} 匹配到多个 ID，{ids[name]} 和 {tag['id']}")
+        ids[name] = tag["id"]
+
+    require_versions(expected, ids)
+    print("CurseForge 版本映射", {name: ids[name] for name in expected}, flush=True)
+    return [ids[name] for name in expected]
+
+
 def publish_curseforge(project, jar, version, versions, channel, notes, quickshulker):
     if not project.isdecimal():
         raise ValueError("请使用 CurseForge 数字项目 ID")
     header = "X-Api-Token: " + os.environ["TOKEN"]
     tags = request(f"{CURSEFORGE}/game/versions", header)
-    ids = {tag["name"]: tag["id"] for tag in tags}
-    labels = [*versions, "Fabric", "Client"]
-    require_versions(labels, ids)
+    types = request(f"{CURSEFORGE}/game/version-types", header)
 
     dependencies = {"fabric-api": "requiredDependency", "malilib": "requiredDependency",
                     "litematica": "optionalDependency"}
@@ -71,7 +95,7 @@ def publish_curseforge(project, jar, version, versions, channel, notes, quickshu
     metadata = {
         "displayName": f"SDK Client {version} (Fabric)", "releaseType": channel,
         "changelog": notes, "changelogType": "markdown",
-        "gameVersions": [ids[label] for label in labels],
+        "gameVersions": curseforge_version_ids(versions, tags, types),
         "relations": {"projects": [{"slug": slug, "type": kind}
                                    for slug, kind in dependencies.items()]},
     }
@@ -86,7 +110,11 @@ def main():
         if not os.getenv(key):
             raise ValueError(f"请配置 {platform}_{key}")
 
-    release = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["release"]
+    # 手动补发读取已发布的 Release，正常发布读取事件载荷。
+    if release_file := os.getenv("RELEASE_FILE"):
+        release = json.loads(Path(release_file).read_text())
+    else:
+        release = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["release"]
     jar, = Path("dist").glob("*.jar")
     with ZipFile(jar) as archive:
         meta = json.loads(archive.read("fabric.mod.json"))
