@@ -4,20 +4,11 @@ import com.sdkarchive.bundle.BundleInventory.Entry;
 import com.sdkarchive.config.ClientConfig;
 import fi.dy.masa.malilib.util.GuiUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 
 public final class BundleEasyPlace {
 	private BundleEasyPlace() {
-	}
-
-	private static int selectedSlot(Inventory inventory) {
-		//#if MC >= 12105
-		return inventory.getSelectedSlot();
-		//#else
-		//$$ return inventory.selected;
-		//#endif
 	}
 
 	public static boolean supply(ItemStack required, Runnable retry) {
@@ -43,7 +34,7 @@ public final class BundleEasyPlace {
 		}
 
 		int target = inventory.getFreeSlot();
-		int selected = selectedSlot(inventory);
+		int selected = BundleInventory.selectedSlot(inventory);
 		boolean full = target < 0;
 		if (full) {
 			target = selected;
@@ -62,7 +53,7 @@ public final class BundleEasyPlace {
 				float pitch = player.getXRot();
 				// 开盒期间切换快捷栏、移动或转身时，不再自动放置。
 				return ShulkerActions.supply(entry, target, () -> ClientConfig.EASY_PLACE.getBooleanValue()
-						&& GuiUtils.getCurrentScreen() == null && selectedSlot(inventory) == selected
+						&& GuiUtils.getCurrentScreen() == null && BundleInventory.selectedSlot(inventory) == selected
 						&& player.position().distanceToSqr(position) < 0.01
 						&& yaw == player.getYRot() && pitch == player.getXRot(), retry);
 			}

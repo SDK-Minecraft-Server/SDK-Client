@@ -17,8 +17,9 @@
 
 ## 联动模组
 
-- **投影模组** [modrinth](https://modrinth.com/mod/litematica)
-- **快捷潜影盒** [github](https://github.com/MoRanpcy/quickshulker)
+- **投影模组** [Modrinth](https://modrinth.com/mod/litematica)
+- **快捷潜影盒** [Github](https://github.com/MoRanpcy/quickshulker)
+- **物品滚轮** [Modrinth](https://modrinth.com/mod/item-scroller)
 
 ## 许可证声明
 

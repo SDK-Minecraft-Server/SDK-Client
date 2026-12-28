@@ -3,12 +3,14 @@ package com.sdkarchive.bundle;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.sdkarchive.bundle.BundleInventory.Bag;
 import com.sdkarchive.bundle.BundleInventory.Entry;
+import com.sdkarchive.bundle.StorageActions.Amount;
 import com.sdkarchive.config.ClientConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -33,6 +35,7 @@ import java.util.function.Predicate;
 public final class BundlePanel {
 	private static final int MAX_PENDING_CLICKS = 8;
 	private static final long CLICK_TIMEOUT_NS = 2_000_000_000L;
+	private static final boolean ITEM_SCROLLER = FabricLoader.getInstance().isModLoaded("itemscroller");
 
 	private final Minecraft client;
 	private final InventoryScreen screen;
@@ -52,11 +55,12 @@ public final class BundlePanel {
 	private int capturedButton = -1;
 	private boolean dropHeld;
 	private Click lastClick;
+	private TerminalDrag drag;
 	private final ArrayDeque<PendingClick> pending = new ArrayDeque<>();
 	private ItemStack cursorItem = ItemStack.EMPTY;
 
 	// 袋内物品取出后会重新排列，双击以第一次点击的物品为准。
-	private record Click(int cell, Slot slot, boolean shift, ItemStack stack, long time) {
+	private record Click(int cell, Slot slot, ItemStack stack, long time) {
 	}
 
 	private record PendingClick(Entry quickTake, BooleanSupplier valid, BooleanSupplier execute) {
@@ -101,6 +105,7 @@ public final class BundlePanel {
 	}
 
 	private void cancelPending() {
+		cancelDrag();
 		lastClick = null;
 		pending.clear();
 	}
@@ -178,7 +183,12 @@ public final class BundlePanel {
 		widgets.addAll(controls);
 		setOpen(false);
 		refresh();
-		ScreenEvents.afterTick(screen).register(ignored -> refresh());
+		ScreenEvents.afterTick(screen).register(ignored -> {
+			if (drag != null && !drag.held()) {
+				cancelDrag();
+			}
+			refresh();
+		});
 		// 只拦截面板已处理的输入，其余交给原版和其他模组。
 		//#if MC >= 12109
 		ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
@@ -217,6 +227,9 @@ public final class BundlePanel {
 					cycleSort(direction > 0);
 				} else if (selector.isMouseOver(x, y)) {
 					cycleBag(direction);
+				} else if (ITEM_SCROLLER && grid.entry(grid.indexAt(x, y)) != null && ItemScrollerCompat.scrollAmount() != null) {
+					// 高精度滚轮的零碎增量由 MaLiLib 累积，等待整格事件，避免同时翻页。
+					return false;
 				} else {
 					turnPage(direction);
 				}
@@ -254,6 +267,9 @@ public final class BundlePanel {
 			// 按槽位保留选择，袋子移走后回到全部。
 			var slot = selected.slot();
 			selected = inventory.bags().stream().filter(bag -> bag.slot() == slot).findFirst().orElse(null);
+			if (selected == null) {
+				cancelDrag();
+			}
 		}
 		if (open && changed) {
 			updateResults(false);
@@ -305,6 +321,7 @@ public final class BundlePanel {
 
 	private void updateResults(boolean reset) {
 		if (reset) {
+			cancelDrag();
 			lastClick = null;
 		}
 		List<Bag> bags = inventory.bags();
@@ -326,6 +343,7 @@ public final class BundlePanel {
 
 	private void turnPage(int direction) {
 		if (direction != 0) {
+			cancelDrag();
 			lastClick = null;
 		}
 		grid.page = Math.clamp(grid.page + direction, 0, grid.pages() - 1);
@@ -335,6 +353,7 @@ public final class BundlePanel {
 
 	private boolean click(double x, double y, int button, boolean shift, boolean control,
 			Predicate<KeyMapping> matches, Consumer<AbstractWidget> dispatch) {
+		cancelDrag();
 		capturedButton = -1;
 		Click prior = lastClick;
 		lastClick = null;
@@ -347,8 +366,13 @@ public final class BundlePanel {
 		if (busy && !ShulkerTransfer.waiting(screen)) {
 			return true;
 		}
-		// 两次点击之间可能还在等第一次开盒的回包。
-		if (open && left && prior != null && doubleClick(prior, x, y, shift)) {
+		if (open && ITEM_SCROLLER && ItemScrollerCompat.click(this, x, y, button)) {
+			capturedButton = button;
+			clearFocus();
+			return true;
+		}
+		// 只识别普通双击收集，Shift 每次点击独立处理。
+		if (open && left && !shift && prior != null && doubleClick(prior, x, y)) {
 			if (busy) {
 				enqueue(() -> finishDoubleClick(prior));
 			} else if (!finishDoubleClick(prior)) {
@@ -462,8 +486,8 @@ public final class BundlePanel {
 			return;
 		}
 		grid.markPressed(index);
-		if (left && entry != null && (shift || cursor.isEmpty())) {
-			lastClick = new Click(grid.cellOnPage(index), null, shift, entry.stack(), System.nanoTime());
+		if (left && entry != null && !shift && cursor.isEmpty()) {
+			lastClick = new Click(grid.cellOnPage(index), null, entry.stack(), System.nanoTime());
 		}
 		enqueue(shift ? entry : null, () -> {
 			var current = entry == null ? null : grid.resolve(entry);
@@ -481,8 +505,112 @@ public final class BundlePanel {
 		});
 	}
 
-	private Slot playerSlot(double x, double y) {
+	Slot playerSlot(double x, double y) {
 		return actions.slotAt(x - (screen.width - 176) / 2, y - (screen.height - 166) / 2);
+	}
+
+	boolean isOpen() {
+		return open;
+	}
+
+	boolean moveTarget(double x, double y, Slot slot, Amount amount) {
+		return slot == null ? grid.indexAt(x, y) >= 0 : amount == Amount.ALL || !slot.hasItem() || actions.canStore(slot);
+	}
+
+	boolean startMove(double x, double y, Amount amount, BooleanSupplier held) {
+		if (!open || !screen.getMenu().getCarried().isEmpty() || !cursorItem.isEmpty()) {
+			return false;
+		}
+		cancelDrag();
+		lastClick = null;
+		grid.insertFailed = false;
+		if (amount == Amount.ALL) {
+			moveItems(grid.indexAt(x, y), playerSlot(x, y), true, amount);
+			return true;
+		}
+		if (ShulkerTransfer.busy() ? !ShulkerTransfer.waiting(screen) || pending.size() >= MAX_PENDING_CLICKS
+				: refresh() || !open) {
+			return true;
+		}
+		// 空格也可作为拖动起点，划过有物品的格子时再转移。
+		drag = new TerminalDrag(grid, actions, grid.indexAt(x, y) >= 0, x, y, amount, held);
+		moveDrag(x, y);
+		return true;
+	}
+
+	boolean ownsClick(boolean shift) {
+		double x = mouseX();
+		double y = mouseY();
+		if (capturedButton != -1 || onToggle(x, y)) {
+			return true;
+		}
+		return open && (ShulkerTransfer.busy() || grid.contains(x, y) || (shift && playerSlot(x, y) != null));
+	}
+
+	boolean scrollItems(double x, double y, boolean away, Amount amount) {
+		var slot = playerSlot(x, y);
+		int index = grid.indexAt(x, y);
+		if (slot == null ? grid.entry(index) == null : !slot.hasItem() || !moveTarget(x, y, slot, amount)) {
+			return false;
+		}
+		moveItems(index, slot, away, amount);
+		return true;
+	}
+
+	private void moveItems(int index, Slot slot, boolean away, Amount amount) {
+		if (drag != null || !screen.getMenu().getCarried().isEmpty()) {
+			return;
+		}
+		var entry = grid.entry(index);
+		lastClick = null;
+		if (ShulkerTransfer.busy()) {
+			if (ShulkerTransfer.waiting(screen) && cursorItem.isEmpty()) {
+				var original = slot == null ? ItemStack.EMPTY : slot.getItem().copy();
+				enqueue(() -> {
+					var current = entry == null ? null : grid.resolve(entry);
+					boolean sameItem = slot == null ? current != null : ItemStack.isSameItemSameComponents(slot.getItem(), original);
+					if (!screen.getMenu().getCarried().isEmpty() || (amount != Amount.ALL && !sameItem)) {
+						return false;
+					}
+					transfer(current, slot, away, amount);
+					return true;
+				});
+			}
+		} else if (!refresh() && open) {
+			transfer(entry, slot, away, amount);
+			if (entry != null) {
+				grid.markPressed(index);
+			}
+			refresh();
+		}
+	}
+
+	private void transfer(Entry entry, Slot slot, boolean away, Amount amount) {
+		var item = slot != null ? slot.getItem() : entry != null ? entry.stack() : ItemStack.EMPTY;
+		boolean taking = slot == null ? away : !away;
+		if (amount == Amount.MATCHING || amount == Amount.ALL) {
+			var filter = amount == Amount.ALL ? null : item;
+			if (taking) {
+				actions.quickTake(grid.matching(filter), amount, null);
+			} else {
+				actions.storeSlots(selected, actions.matchingSlots(filter), amount);
+			}
+		} else if (taking) {
+			var source = entry != null ? entry : grid.matching(item).stream().findFirst().orElse(null);
+			if (source != null && source.canTake()) {
+				actions.quickTake(List.of(source), amount, amount == Amount.ONE ? slot : null);
+			}
+		} else {
+			var source = slot != null ? slot : actions.matchingSource(item);
+			if (!actions.canStore(source)) {
+				return;
+			}
+			if (amount == Amount.ONE && entry != null && !ClientConfig.STACK_ITEMS.getBooleanValue()) {
+				actions.storeOne(entry, source);
+			} else {
+				actions.storeSlots(selected, List.of(source), amount);
+			}
+		}
 	}
 
 	private void queuePlayerClick(Slot slot, boolean left, boolean shift) {
@@ -492,9 +620,6 @@ public final class BundlePanel {
 		var stack = ShulkerTransfer.isBuffer(slot) ? ItemStack.EMPTY : slot.getItem().copy();
 		var cursor = cursorItem;
 		if (shift && !stack.isEmpty()) {
-			if (left) {
-				lastClick = new Click(-1, slot, true, stack, System.nanoTime());
-			}
 			enqueue(() -> ItemStack.matches(stack, slot.getItem()) && playerClick(slot, false, true));
 		} else if (!shift && !cursor.isEmpty()) {
 			// 取出后直接点背包放下，光标和目标都要匹配。
@@ -510,8 +635,8 @@ public final class BundlePanel {
 		}
 	}
 
-	private boolean doubleClick(Click prior, double x, double y, boolean shift) {
-		if (prior.shift() != shift || System.nanoTime() - prior.time() >= 250_000_000L) {
+	private boolean doubleClick(Click prior, double x, double y) {
+		if (System.nanoTime() - prior.time() >= 250_000_000L) {
 			return false;
 		}
 		if (prior.slot() != null) {
@@ -528,13 +653,7 @@ public final class BundlePanel {
 			return true;
 		}
 		var carried = screen.getMenu().getCarried();
-		if (prior.shift()) {
-			if (prior.slot() == null) {
-				actions.quickTake(grid.matching(prior.stack()));
-			} else {
-				actions.quickStore(selected, prior.slot(), prior.stack());
-			}
-		} else if (ItemStack.isSameItemSameComponents(carried, prior.stack())) {
+		if (ItemStack.isSameItemSameComponents(carried, prior.stack())) {
 			var matches = grid.matching(carried);
 			if (matches.isEmpty() && prior.slot() != null) {
 				return false;
@@ -551,15 +670,15 @@ public final class BundlePanel {
 				|| (inventory.shulkers ? BundleInventory.isBox(slot.getItem()) : slot.getItem().getItem() instanceof BundleItem)) {
 			return false;
 		}
-		if (left) {
-			lastClick = new Click(-1, slot, shift, slot.getItem().copy(), System.nanoTime());
+		if (left && !shift) {
+			lastClick = new Click(-1, slot, slot.getItem().copy(), System.nanoTime());
 		}
 		// 普通点击和拖动仍交给原版背包。
 		if (!shift) {
 			return false;
 		}
 		if (!refresh() && open) {
-			actions.quickStore(selected, slot, null);
+			actions.storeSlots(selected, List.of(slot), Amount.STACK);
 		}
 		return true;
 	}
@@ -579,11 +698,11 @@ public final class BundlePanel {
 			}
 			grid.insertFailed = !actions.place(selected, entry, !left);
 		} else if (entry != null && entry.canTake()) {
-			if (left && cell >= 0) {
-				lastClick = new Click(cell, null, shift, entry.stack(), System.nanoTime());
+			if (!shift && left && cell >= 0) {
+				lastClick = new Click(cell, null, entry.stack(), System.nanoTime());
 			}
 			if (shift) {
-				actions.quickTake(List.of(entry));
+				actions.quickTake(List.of(entry), Amount.STACK, null);
 			} else {
 				actions.pickup(entry, !left);
 			}
@@ -597,10 +716,78 @@ public final class BundlePanel {
 		// 拦截对应的松开事件，避免原版判定为背包外丢弃。
 		if (button == capturedButton) {
 			capturedButton = -1;
+			cancelDrag();
 			return true;
 		}
 		// 让潜影盒面板收到自己捕获的松开事件。
 		return ShulkerTransfer.busy() ? inventory.shulkers : open && grid.contains(x, y) || onToggle(x, y);
+	}
+
+	boolean taking() {
+		return drag != null && drag.taking;
+	}
+
+	boolean drag(double x, double y) {
+		if (drag == null) {
+			return false;
+		}
+		if (!drag.held()) {
+			cancelDrag();
+		} else {
+			moveDrag(x, y);
+		}
+		return true;
+	}
+
+	private void moveDrag(double x, double y) {
+		var current = drag;
+		if (!current.move(x, y)) {
+			return;
+		}
+		if (ShulkerTransfer.busy()) {
+			// 松键后仍执行已划过的格子，沿用队列的超时和筛选条件校验。
+			enqueue(() -> transferDrag(current));
+		} else {
+			transferDrag(current);
+		}
+	}
+
+	private boolean transferDrag(TerminalDrag current) {
+		if (!open || !screen.getMenu().getCarried().isEmpty()) {
+			cancelDrag();
+			return false;
+		}
+		current.transfer(selected);
+		refresh();
+		return true;
+	}
+
+	private void cancelDrag() {
+		if (drag != null) {
+			drag = null;
+			grid.endDrag();
+			if (open) {
+				turnPage(0);
+			}
+		}
+	}
+
+	double mouseX() {
+		var window = client.getWindow();
+		//#if MC >= 12105
+		return client.mouseHandler.getScaledXPos(window);
+		//#else
+		//$$ return client.mouseHandler.xpos() * screen.width / window.getScreenWidth();
+		//#endif
+	}
+
+	double mouseY() {
+		var window = client.getWindow();
+		//#if MC >= 12105
+		return client.mouseHandler.getScaledYPos(window);
+		//#else
+		//$$ return client.mouseHandler.ypos() * screen.height / window.getScreenHeight();
+		//#endif
 	}
 
 	private boolean keyPressed(boolean escape, boolean enter, boolean control, Predicate<KeyMapping> matches, Runnable input) {
@@ -628,15 +815,7 @@ public final class BundlePanel {
 		if (screen.getFocused() instanceof EditBox || matches.test(client.options.keyInventory)) {
 			return false;
 		}
-		var window = client.getWindow();
-		//#if MC >= 12105
-		double x = client.mouseHandler.getScaledXPos(window);
-		double y = client.mouseHandler.getScaledYPos(window);
-		//#else
-		//$$ double x = client.mouseHandler.xpos() * screen.width / window.getScreenWidth();
-		//$$ double y = client.mouseHandler.ypos() * screen.height / window.getScreenHeight();
-		//#endif
-		int index = grid.indexAt(x, y);
+		int index = grid.indexAt(mouseX(), mouseY());
 		return index >= 0 && shortcut(index, matches, control, true);
 	}
 

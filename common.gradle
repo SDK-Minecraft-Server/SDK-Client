@@ -38,6 +38,7 @@ repositories {
 		filter {
 			includeModule('maven.modrinth', 'malilib')
 			includeModule('maven.modrinth', 'litematica')
+			includeModule('maven.modrinth', 'item-scroller')
 		}
 	}
 }
@@ -59,6 +60,11 @@ dependencies {
 	add(compileMod, litematica)
 	if (providers.gradleProperty('withLitematica').getOrElse('true').toBoolean()) {
 		add(runMod, litematica)
+	}
+	def itemScroller = "maven.modrinth:item-scroller:${itemscroller_version}"
+	add(compileMod, itemScroller)
+	if (providers.gradleProperty('withItemScroller').getOrElse('true').toBoolean()) {
+		add(runMod, itemScroller)
 	}
 	def quickShulker = "net.kyrptonaught:quickshulker:${quickshulker_version}"
 	add(compileMod, quickShulker)

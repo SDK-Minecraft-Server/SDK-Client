@@ -236,6 +236,28 @@ public final class ShulkerTransfer {
 		return null;
 	}
 
+	// 等待开关盒回包时，中转物品会在背包里停留数帧。优先用主背包，始终避开主手。
+	static int bufferSlot(Inventory inventory, int boxSlot) {
+		int selected = BundleInventory.selectedSlot(inventory);
+		int hotbar = Inventory.getSelectionSize();
+		for (int i = hotbar; i < Inventory.INVENTORY_SIZE; i++) {
+			if (i != boxSlot && inventory.getItem(i).isEmpty()) {
+				return i;
+			}
+		}
+		int fallback = -1;
+		for (int i = 0; i < hotbar; i++) {
+			if (i == selected || i == boxSlot) {
+				continue;
+			}
+			if (inventory.getItem(i).isEmpty()) {
+				return i;
+			}
+			fallback = i;
+		}
+		return fallback;
+	}
+
 	// 背包和潜影盒各有自己的鼠标物品，用一个真实背包格中转。
 	private boolean prepareCursor() {
 		var inventory = player.inventoryMenu;
@@ -252,19 +274,20 @@ public final class ShulkerTransfer {
 			pickup(inventory, buffer.index, false);
 			return inventory.getCarried().isEmpty() && bufferIntact();
 		}
-		int free = player.getInventory().getFreeSlot();
-		if (free < 0) {
-			// 满背包时暂存一个快捷栏格，结束后原位换回。
-			int hotbar = bag.slot().getContainerSlot() == 0 ? 1 : 0;
-			parkedStack = player.getInventory().getItem(hotbar).copy();
+		int index = bufferSlot(player.getInventory(), bag.slot().getContainerSlot());
+		if (index < 0) {
+			return false;
+		}
+		var slot = inventory.getSlot(inventory.findSlot(player.getInventory(), index).orElseThrow());
+		if (slot.hasItem()) {
+			// 没有可用空格时暂存一个非主手快捷栏格，结束后原位换回。
+			parkedStack = slot.getItem().copy();
 			parked = emptyCraftSlot(parkedStack);
 			if (parked == null) {
 				return false;
 			}
-			swap(inventory, parked.index, hotbar);
-			free = hotbar;
+			swap(inventory, parked.index, index);
 		}
-		var slot = inventory.getSlot(inventory.findSlot(player.getInventory(), free).orElseThrow());
 		if (slot.hasItem()) {
 			return false;
 		}
