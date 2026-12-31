@@ -8,7 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -28,7 +28,7 @@ final class BundleGrid extends AbstractWidget {
 	private static final int CELL = 18;
 	private static final int GRID_TOP = 48;
 	final BundlePanel panel;
-	private final InventoryScreen screen;
+	private final AbstractContainerScreen<?> screen;
 	private final int columns;
 	private final BitSet pressed = new BitSet();
 	private List<Entry> sources = List.of();
@@ -37,7 +37,7 @@ final class BundleGrid extends AbstractWidget {
 	int page;
 	boolean insertFailed;
 
-	BundleGrid(BundlePanel panel, InventoryScreen screen, int x, int y, int columns) {
+	BundleGrid(BundlePanel panel, AbstractContainerScreen<?> screen, int x, int y, int columns) {
 		super(x, y, columns * CELL + 14, 166, BundlePanel.text("toggle"));
 		this.panel = panel;
 		this.screen = screen;

@@ -9,7 +9,7 @@ import fi.dy.masa.malilib.hotkeys.IKeybind;
 import fi.dy.masa.malilib.hotkeys.KeyAction;
 import fi.dy.masa.malilib.util.GuiUtils;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.inventory.Slot;
 
 import java.util.List;
@@ -19,7 +19,7 @@ public final class ItemScrollerCompat {
 	private ItemScrollerCompat() {}
 
 	private static BundlePanel panel() {
-		if (GuiUtils.getCurrentScreen() instanceof InventoryScreen screen) {
+		if (GuiUtils.getCurrentScreen() instanceof AbstractContainerScreen<?> screen) {
 			for (var child : screen.children()) {
 				if (child instanceof BundleGrid grid && grid.panel.isOpen()) {
 					return grid.panel;
@@ -30,7 +30,7 @@ public final class ItemScrollerCompat {
 	}
 
 	private static boolean enabled() {
-		return GuiUtils.getCurrentScreen() instanceof InventoryScreen screen
+		return GuiUtils.getCurrentScreen() instanceof AbstractContainerScreen<?> screen
 				&& Configs.Generic.MOD_MAIN_TOGGLE.getBooleanValue()
 				&& !Configs.GUI_BLACKLIST.contains(screen.getClass().getName())
 				&& !InputUtils.isRecipeViewOpen();
@@ -81,7 +81,7 @@ public final class ItemScrollerCompat {
 	}
 
 	public static boolean ownsClick() {
-		if (GuiUtils.getCurrentScreen() instanceof InventoryScreen screen) {
+		if (GuiUtils.getCurrentScreen() instanceof AbstractContainerScreen<?> screen) {
 			//#if MC >= 260400
 			boolean shift = fi.dy.masa.malilib.util.input.InputUtils.isShiftDown();
 			//#else

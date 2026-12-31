@@ -5,7 +5,7 @@ import com.sdkarchive.bundle.BundleInventory.Entry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
@@ -30,7 +30,7 @@ final class BundleActions extends StorageActions {
 	//$$ private static final int INSERT_BUTTON = 1;
 	//#endif
 
-	BundleActions(Minecraft client, InventoryMenu menu, BundleInventory inventory) {
+	BundleActions(Minecraft client, AbstractContainerMenu menu, BundleInventory inventory) {
 		super(client, menu, inventory);
 	}
 

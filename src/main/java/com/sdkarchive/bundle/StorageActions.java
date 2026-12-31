@@ -4,7 +4,7 @@ import com.sdkarchive.bundle.BundleInventory.Bag;
 import com.sdkarchive.bundle.BundleInventory.Entry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
@@ -16,11 +16,11 @@ abstract class StorageActions {
 	enum Amount { ONE, LEAVE_ONE, STACK, MATCHING, ALL }
 
 	final Minecraft client;
-	final InventoryMenu menu;
+	final AbstractContainerMenu menu;
 	final BundleInventory inventory;
 	final List<Slot> storage;
 
-	StorageActions(Minecraft client, InventoryMenu menu, BundleInventory inventory) {
+	StorageActions(Minecraft client, AbstractContainerMenu menu, BundleInventory inventory) {
 		this.client = client;
 		this.menu = menu;
 		this.inventory = inventory;

@@ -5,7 +5,7 @@ import com.sdkarchive.bundle.BundleInventory.Entry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 final class ShulkerActions extends StorageActions {
 	private final Function<Bag, Entry> nextTake;
 
-	ShulkerActions(Minecraft client, InventoryMenu menu, BundleInventory inventory, Function<Bag, Entry> nextTake) {
+	ShulkerActions(Minecraft client, AbstractContainerMenu menu, BundleInventory inventory, Function<Bag, Entry> nextTake) {
 		super(client, menu, inventory);
 		this.nextTake = nextTake;
 	}
