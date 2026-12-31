@@ -56,6 +56,7 @@ public final class BundlePanel {
 	private final List<AbstractWidget> controls;
 	private Bag selected;
 	private boolean open;
+	private boolean recipeBookWasOpen;
 	private int capturedButton = -1;
 	private boolean dropHeld;
 	private Click lastClick;
@@ -188,10 +189,12 @@ public final class BundlePanel {
 		widgets.addAll(controls);
 		setOpen(false);
 		refresh();
+		recipeBookWasOpen = recipeBookOpen();
 		ScreenEvents.afterTick(screen).register(ignored -> {
 			if (drag != null && !drag.held()) {
 				cancelDrag();
 			}
+			checkRecipeBook();
 			refresh();
 		});
 		// 只拦截面板已处理的输入，其余交给原版和其他模组。
@@ -279,6 +282,19 @@ public final class BundlePanel {
 			updateResults(false);
 		}
 		return changed;
+	}
+
+	private boolean recipeBookOpen() {
+		return client.player != null && client.player.getRecipeBook().isOpen(RecipeBookType.CRAFTING);
+	}
+
+	// 打开配方书时先收起已展开的终端，反向与打开终端时关闭配方书对应。
+	private void checkRecipeBook() {
+		boolean openBook = recipeBookOpen();
+		if (openBook && !recipeBookWasOpen && open) {
+			setOpen(false);
+		}
+		recipeBookWasOpen = openBook;
 	}
 
 	private boolean toggle() {
