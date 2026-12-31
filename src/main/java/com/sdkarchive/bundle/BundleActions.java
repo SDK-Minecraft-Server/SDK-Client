@@ -346,6 +346,34 @@ final class BundleActions extends StorageActions {
 		}
 	}
 
+	@Override
+	void dropAll(Bag selected, ItemStack stack) {
+		for (Bag bag : selected == null ? inventory.bags() : List.of(selected)) {
+			while (true) {
+				var contents = bag.slot().getItem().get(DataComponents.BUNDLE_CONTENTS);
+				if (contents == null) {
+					break;
+				}
+				var current = new Bag(bag.number(), bag.slot(), contents, bag.box());
+				var items = current.items();
+				int index = -1;
+				for (int i = 0; i < items.size(); i++) {
+					if (!items.get(i).isEmpty() && ItemStack.isSameItemSameComponents(items.get(i), stack)) {
+						index = i;
+						break;
+					}
+				}
+				if (index < 0) {
+					break;
+				}
+				drop(new Entry(current, index, items.get(index)), true);
+				if (contents.equals(bag.slot().getItem().get(DataComponents.BUNDLE_CONTENTS))) {
+					break;
+				}
+			}
+		}
+	}
+
 	void collect(List<Entry> matches) {
 		ItemStack stack = menu.getCarried();
 		if (!stack.isStackable() || stack.getCount() >= stack.getMaxStackSize()) {

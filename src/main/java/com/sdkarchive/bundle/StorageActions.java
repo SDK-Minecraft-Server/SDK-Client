@@ -80,5 +80,7 @@ abstract class StorageActions {
 	abstract void quickTake(List<Entry> entries, Amount amount, Slot preferred);
 	abstract void swap(Bag selected, Entry entry, int inventorySlot);
 	abstract void drop(Entry entry, boolean whole);
+
+	abstract void dropAll(Bag selected, ItemStack stack);
 	abstract void collect(List<Entry> matches);
 }

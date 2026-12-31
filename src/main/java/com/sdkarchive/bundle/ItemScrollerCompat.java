@@ -64,6 +64,20 @@ public final class ItemScrollerCompat {
 			new Binding(Hotkeys.KEY_DRAG_LEAVE_ONE, Amount.LEAVE_ONE, Direction.BOTH),
 			new Binding(Hotkeys.KEY_DRAG_FULL_STACKS, Amount.STACK, Direction.BOTH));
 
+	private static boolean dropAllBound(int button) {
+		if (!Configs.Toggles.DROP_MATCHING.getBooleanValue()) {
+			return false;
+		}
+		var key = Hotkeys.DROP_ALL_MATCHING.getKeybind();
+		// MaLiLib 将鼠标键保存为原版按键编号减 100。
+		return key.isKeybindHeld() && key.getKeys().contains(button - 100);
+	}
+
+	private static boolean dropAllHeld() {
+		return Configs.Toggles.DROP_MATCHING.getBooleanValue()
+				&& Hotkeys.DROP_ALL_MATCHING.getKeybind().isKeybindHeld();
+	}
+
 	static boolean click(BundlePanel panel, double x, double y, int button) {
 		var slot = panel.playerSlot(x, y);
 		if (!enabled() || blacklisted(slot)) {
@@ -77,7 +91,7 @@ public final class ItemScrollerCompat {
 				return !move.applies(slot == null) || panel.startMove(x, y, move.amount(), () -> enabled() && key.isKeybindHeld());
 			}
 		}
-		return false;
+		return dropAllBound(button) && panel.dropAllMatching(x, y);
 	}
 
 	public static boolean ownsClick() {
@@ -88,8 +102,10 @@ public final class ItemScrollerCompat {
 			//$$ boolean shift = fi.dy.masa.malilib.gui.GuiBase.isShiftDown();
 			//#endif
 			boolean moving = enabled() && MOVES.stream().anyMatch(move -> move.hotkey().getKeybind().isKeybindHeld());
+			boolean dropping = enabled() && dropAllHeld();
 			for (var child : screen.children()) {
-				if (child instanceof BundleGrid grid && grid.panel.ownsClick(shift || moving)) {
+				if (child instanceof BundleGrid grid && grid.panel.ownsClick(shift || moving
+						|| (dropping && grid.panel.overGrid(grid.panel.mouseX(), grid.panel.mouseY())))) {
 					return true;
 				}
 			}
@@ -122,6 +138,20 @@ public final class ItemScrollerCompat {
 					return false;
 				}
 				return panel.startMove(x, y, move.amount(), () -> enabled() && key.isKeybindHeld());
+			}
+			return false;
+		}
+		if (key == Hotkeys.DROP_ALL_MATCHING.getKeybind() && dropAllHeld()) {
+			double x = panel.mouseX();
+			double y = panel.mouseY();
+			if (!panel.overGrid(x, y)) {
+				return null;
+			}
+			if (action == KeyAction.PRESS && key.getKeys().stream().noneMatch(code -> code < 0)) {
+				if (GuiUtils.getCurrentScreen().getFocused() instanceof EditBox) {
+					return false;
+				}
+				return panel.dropAllMatching(x, y);
 			}
 			return false;
 		}
