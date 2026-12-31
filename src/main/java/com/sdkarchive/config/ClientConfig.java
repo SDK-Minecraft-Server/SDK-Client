@@ -47,6 +47,7 @@ public final class ClientConfig implements IConfigHandler, IKeybindProvider {
 	public static final ConfigBooleanHotkeyed EASY_PLACE = new ConfigBooleanHotkeyed("easyPlaceIntegration", false, "").apply("sdk-client.config");
 	public static final ConfigBooleanHotkeyed MUTE_SHULKERS = new ConfigBooleanHotkeyed("disableShulkerSounds", false, "").apply("sdk-client.config");
 	public static final ConfigOptionList SORT = new ConfigOptionList("terminalSort", TerminalSort.SLOT).apply("sdk-client.config");
+	public static final ConfigOptionList OPEN_MODE = new ConfigOptionList("terminalOpenMode", TerminalOpenMode.CLOSED).apply("sdk-client.config");
 	public static final ConfigBoolean STACK_ITEMS = new ConfigBoolean("stackTerminalItems", false).apply("sdk-client.config");
 	public static final ConfigStringList BUNDLE_WHITELIST = new ConfigStringList("bundleWhitelist", ImmutableList.of()).apply("sdk-client.config");
 	public static final ConfigStringList BUNDLE_BLACKLIST = new ConfigStringList("bundleBlacklist", ImmutableList.of()).apply("sdk-client.config");
@@ -55,7 +56,7 @@ public final class ClientConfig implements IConfigHandler, IKeybindProvider {
 
 	// 各分类共用配置项，修改后同步生效。
 	private static final List<ConfigHotkey> ACTIONS = List.of(OPEN_CONFIG, OPEN_BUNDLES, OPEN_SHULKERS);
-	static final List<IConfigBase> FEATURES = List.of(BUNDLE_UI, SHULKER_UI, EASY_PLACE, SORT, STACK_ITEMS,
+	static final List<IConfigBase> FEATURES = List.of(BUNDLE_UI, SHULKER_UI, EASY_PLACE, SORT, OPEN_MODE, STACK_ITEMS,
 			BUNDLE_WHITELIST, BUNDLE_BLACKLIST, SHULKER_WHITELIST, SHULKER_BLACKLIST);
 	static final List<IConfigBase> DISABLES = List.of(MUTE_SHULKERS);
 	static final List<IConfigBase> ALL = Stream.concat(Stream.concat(FEATURES.stream(), DISABLES.stream()), ACTIONS.stream()).toList();
