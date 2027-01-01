@@ -5,6 +5,7 @@ import com.sdkarchive.bundle.BundleInventory.Bag;
 import com.sdkarchive.bundle.BundleInventory.Entry;
 import com.sdkarchive.bundle.StorageActions.Amount;
 import com.sdkarchive.config.ClientConfig;
+import fi.dy.masa.malilib.util.GuiUtils;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
@@ -17,6 +18,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -26,6 +29,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 
+import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -38,7 +42,7 @@ public final class BundlePanel {
 	private static final boolean ITEM_SCROLLER = FabricLoader.getInstance().isModLoaded("itemscroller");
 
 	private final Minecraft client;
-	private final InventoryScreen screen;
+	private final AbstractContainerScreen<?> screen;
 	private final BundleInventory inventory;
 	private final StorageActions actions;
 	private final BundleGrid grid;
@@ -52,6 +56,7 @@ public final class BundlePanel {
 	private final List<AbstractWidget> controls;
 	private Bag selected;
 	private boolean open;
+	private boolean recipeBookWasOpen;
 	private int capturedButton = -1;
 	private boolean dropHeld;
 	private Click lastClick;
@@ -70,19 +75,20 @@ public final class BundlePanel {
 		ClientTickEvents.END_CLIENT_TICK.register(ShulkerTransfer::tick);
 		// 仅在功能开启时为玩家背包添加控件。
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-			if (screen instanceof InventoryScreen inventory) {
+			if (screen instanceof InventoryScreen || screen instanceof CraftingScreen) {
+				var container = (AbstractContainerScreen<?>) screen;
 				if (ClientConfig.BUNDLE_UI.getBooleanValue()) {
-					new BundlePanel(client, inventory, false).attach();
+					new BundlePanel(client, container, false).attach();
 				}
 				if (ClientConfig.SHULKER_UI.getBooleanValue() && ShulkerTransfer.available()) {
-					new BundlePanel(client, inventory, true).attach();
+					new BundlePanel(client, container, true).attach();
 				}
 			}
 		});
 	}
 
 	private static BundlePanel findPanel(Screen screen, boolean shulkers) {
-		if (screen instanceof InventoryScreen) {
+		if (screen instanceof AbstractContainerScreen<?>) {
 			for (var child : screen.children()) {
 				if (child instanceof BundleGrid grid && grid.panel.inventory.shulkers == shulkers) {
 					return grid.panel;
@@ -135,7 +141,7 @@ public final class BundlePanel {
 		return pending.removeFirst().quickTake();
 	}
 
-	private BundlePanel(Minecraft client, InventoryScreen screen, boolean shulkers) {
+	private BundlePanel(Minecraft client, AbstractContainerScreen<?> screen, boolean shulkers) {
 		this.client = client;
 		this.screen = screen;
 		inventory = new BundleInventory(client, screen.getMenu(), shulkers);
@@ -183,10 +189,12 @@ public final class BundlePanel {
 		widgets.addAll(controls);
 		setOpen(false);
 		refresh();
+		recipeBookWasOpen = recipeBookOpen();
 		ScreenEvents.afterTick(screen).register(ignored -> {
 			if (drag != null && !drag.held()) {
 				cancelDrag();
 			}
+			checkRecipeBook();
 			refresh();
 		});
 		// 只拦截面板已处理的输入，其余交给原版和其他模组。
@@ -258,8 +266,7 @@ public final class BundlePanel {
 					child instanceof BundleGrid other && !other.panel.inventory.shulkers && other.panel.hasButton());
 			toggle.setX((screen.width - 176) / 2 + (besideBundle ? 22 : 0));
 		}
-		// 配方书和面板共用背包左侧空间。
-		toggle.active = client.player != null && !client.player.getRecipeBook().isOpen(RecipeBookType.CRAFTING);
+		toggle.active = client.player != null;
 		if (open && (!hasButton() || !toggle.isActive())) {
 			setOpen(false);
 		}
@@ -277,13 +284,96 @@ public final class BundlePanel {
 		return changed;
 	}
 
+	private boolean recipeBookOpen() {
+		return client.player != null && client.player.getRecipeBook().isOpen(RecipeBookType.CRAFTING);
+	}
+
+	// 打开配方书时先收起已展开的终端，反向与打开终端时关闭配方书对应。
+	private void checkRecipeBook() {
+		boolean openBook = recipeBookOpen();
+		if (openBook && !recipeBookWasOpen && open) {
+			setOpen(false);
+		}
+		recipeBookWasOpen = openBook;
+	}
+
 	private boolean toggle() {
 		refresh();
 		if (ShulkerTransfer.busy() || !hasButton() || !toggle.isActive()) {
 			return false;
 		}
+		if (!open && inventory.shulkers) {
+			closeRecipeBook(client);
+		}
 		setOpen(!open);
 		return true;
+	}
+
+	// 关闭配方书时同步恢复界面位置，兼容有独立配方书组件的版本。
+	static void closeRecipeBook(Minecraft client) {
+		var player = client.player;
+		if (player == null || !player.getRecipeBook().isOpen(RecipeBookType.CRAFTING)) {
+			return;
+		}
+		var screen = GuiUtils.getCurrentScreen();
+		Object component = null;
+		if (screen != null) {
+			try {
+				component = screen.getClass().getMethod("getRecipeBookComponent").invoke(screen);
+			} catch (ReflectiveOperationException ignored) {
+				component = fieldValue(screen, "recipeBookComponent");
+			}
+		}
+		if (component == null) {
+			player.getRecipeBook().setOpen(RecipeBookType.CRAFTING, false);
+			return;
+		}
+		try {
+			if (Boolean.TRUE.equals(component.getClass().getMethod("isVisible").invoke(component))) {
+				component.getClass().getMethod("toggleVisibility").invoke(component);
+			}
+		} catch (ReflectiveOperationException e) {
+			player.getRecipeBook().setOpen(RecipeBookType.CRAFTING, false);
+		}
+		if (screen != null) {
+			try {
+				screen.getClass().getMethod("updateScreenPositions").invoke(screen);
+			} catch (ReflectiveOperationException ignored) {
+				try {
+					int left = (int) component.getClass().getMethod("updateScreenPosition", int.class, int.class)
+							.invoke(component, screen.width, 176);
+					var field = findField(screen.getClass(), "leftPos");
+					if (field != null) {
+						field.setAccessible(true);
+						field.setInt(screen, left);
+					}
+				} catch (ReflectiveOperationException ignoredAgain) {
+				}
+			}
+		}
+	}
+
+	private static Object fieldValue(Object target, String name) {
+		var field = findField(target.getClass(), name);
+		if (field == null) {
+			return null;
+		}
+		try {
+			field.setAccessible(true);
+			return field.get(target);
+		} catch (ReflectiveOperationException e) {
+			return null;
+		}
+	}
+
+	private static Field findField(Class<?> type, String name) {
+		for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+			try {
+				return current.getDeclaredField(name);
+			} catch (NoSuchFieldException ignored) {
+			}
+		}
+		return null;
 	}
 
 	private void setOpen(boolean value) {

@@ -9,6 +9,8 @@ import net.kyrptonaught.quickshulker.client.ClientUtil;
 import net.kyrptonaught.quickshulker.network.OpenShulkerPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -96,6 +98,14 @@ public final class ShulkerTransfer {
 		if (busy() || boxes.isEmpty() || !available()) {
 			return false;
 		}
+		var client = Minecraft.getInstance();
+		var current = GuiUtils.getCurrentScreen();
+		if (current instanceof InventoryScreen) {
+			BundlePanel.closeRecipeBook(client);
+		} else if (current instanceof CraftingScreen && client.player != null) {
+			// 快捷潜影盒会替换当前容器菜单，工作台界面先关闭以保持菜单同步。
+			client.player.closeContainer();
+		}
 		active = new ShulkerTransfer(boxes, useCursor, needed, action, onSuccess);
 		return active.next();
 	}
@@ -113,7 +123,8 @@ public final class ShulkerTransfer {
 			}
 			ticks = 0;
 			expected = null;
-			if (!ClientUtil.CheckAndSend(original, bag.slot().index)) {
+			int slot = player.inventoryMenu.findSlot(player.getInventory(), bag.slot().getContainerSlot()).orElse(bag.slot().index);
+			if (!ClientUtil.CheckAndSend(original, slot)) {
 				return finish(false);
 			}
 			return true;

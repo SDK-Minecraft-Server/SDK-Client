@@ -6,7 +6,7 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.BlockItem;
@@ -89,13 +89,13 @@ final class BundleInventory {
 	}
 
 	private final Minecraft client;
-	private final InventoryMenu menu;
+	private final AbstractContainerMenu menu;
 	final boolean shulkers;
 	private final Set<String> whitelist;
 	private final Set<String> blacklist;
 	private List<Bag> bags = List.of();
 
-	BundleInventory(Minecraft client, InventoryMenu menu, boolean shulkers) {
+	BundleInventory(Minecraft client, AbstractContainerMenu menu, boolean shulkers) {
 		this.client = client;
 		this.menu = menu;
 		this.shulkers = shulkers;
@@ -139,7 +139,7 @@ final class BundleInventory {
 	boolean refresh() {
 		List<Bag> current = new ArrayList<>();
 		var player = client.player;
-		if (player != null && client.gameMode != null && player.containerMenu == menu && player.inventoryMenu == menu
+		if (player != null && client.gameMode != null && player.containerMenu == menu
 				&& !player.isSpectator() && (!shulkers || ShulkerTransfer.available())) {
 			// 只扫描主背包、快捷栏和副手。
 			for (Slot slot : menu.slots) {
