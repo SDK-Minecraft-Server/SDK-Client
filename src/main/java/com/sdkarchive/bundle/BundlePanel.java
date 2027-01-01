@@ -5,6 +5,7 @@ import com.sdkarchive.bundle.BundleInventory.Bag;
 import com.sdkarchive.bundle.BundleInventory.Entry;
 import com.sdkarchive.bundle.StorageActions.Amount;
 import com.sdkarchive.config.ClientConfig;
+import com.sdkarchive.config.TerminalOpenMode;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
@@ -36,6 +37,7 @@ public final class BundlePanel {
 	private static final int MAX_PENDING_CLICKS = 8;
 	private static final long CLICK_TIMEOUT_NS = 2_000_000_000L;
 	private static final boolean ITEM_SCROLLER = FabricLoader.getInstance().isModLoaded("itemscroller");
+	private static final boolean[] REMEMBERED = new boolean[2];
 
 	private final Minecraft client;
 	private final InventoryScreen screen;
@@ -181,8 +183,8 @@ public final class BundlePanel {
 		widgets.add(toggle);
 		widgets.add(grid);
 		widgets.addAll(controls);
-		setOpen(false);
 		refresh();
+		setOpen(initialOpen());
 		ScreenEvents.afterTick(screen).register(ignored -> {
 			if (drag != null && !drag.held()) {
 				cancelDrag();
@@ -277,12 +279,32 @@ public final class BundlePanel {
 		return changed;
 	}
 
+	private int rememberedSlot() {
+		return inventory.shulkers ? 1 : 0;
+	}
+
+	private boolean initialOpen() {
+		if (!hasButton() || !toggle.isActive()) {
+			return false;
+		}
+		return switch ((TerminalOpenMode) ClientConfig.OPEN_MODE.getOptionListValue()) {
+			case CLOSED -> false;
+			case OPEN -> true;
+			case REMEMBER -> REMEMBERED[rememberedSlot()];
+		};
+	}
+
+	private void setOpenExplicit(boolean value) {
+		setOpen(value);
+		REMEMBERED[rememberedSlot()] = open;
+	}
+
 	private boolean toggle() {
 		refresh();
 		if (ShulkerTransfer.busy() || !hasButton() || !toggle.isActive()) {
 			return false;
 		}
-		setOpen(!open);
+		setOpenExplicit(!open);
 		return true;
 	}
 
@@ -295,7 +317,7 @@ public final class BundlePanel {
 			// 两个终端共用同一块区域。
 			for (var child : screen.children()) {
 				if (child instanceof BundleGrid other && other != grid && other.panel.open) {
-					other.panel.setOpen(false);
+					other.panel.setOpenExplicit(false);
 				}
 			}
 			updateResults(true);
@@ -809,7 +831,7 @@ public final class BundlePanel {
 			return true;
 		}
 		if (escape) {
-			setOpen(false);
+			setOpenExplicit(false);
 			return true;
 		}
 		if (screen.getFocused() instanceof EditBox || matches.test(client.options.keyInventory)) {
