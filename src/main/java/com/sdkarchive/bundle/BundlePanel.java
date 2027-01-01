@@ -547,6 +547,28 @@ public final class BundlePanel {
 		return open && (ShulkerTransfer.busy() || grid.contains(x, y) || (shift && playerSlot(x, y) != null));
 	}
 
+	boolean overGrid(double x, double y) {
+		return open && grid.contains(x, y) && grid.indexAt(x, y) >= 0;
+	}
+
+	boolean dropAllMatching(double x, double y) {
+		if (!overGrid(x, y)) {
+			return false;
+		}
+		lastClick = null;
+		cancelDrag();
+		if (refresh() || !open || ShulkerTransfer.busy() || !screen.getMenu().getCarried().isEmpty()) {
+			return true;
+		}
+		var entry = grid.entry(grid.indexAt(x, y));
+		if (entry == null) {
+			return true;
+		}
+		actions.dropAll(selected, entry.stack().copy());
+		refresh();
+		return true;
+	}
+
 	boolean scrollItems(double x, double y, boolean away, Amount amount) {
 		var slot = playerSlot(x, y);
 		int index = grid.indexAt(x, y);

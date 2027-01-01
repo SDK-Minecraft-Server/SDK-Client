@@ -243,6 +243,26 @@ final class ShulkerActions extends StorageActions {
 	}
 
 	@Override
+	void dropAll(Bag selected, ItemStack stack) {
+		if (stack.isEmpty()) {
+			return;
+		}
+		ShulkerTransfer.start(boxes(selected), false,
+				bag -> bag.items().stream().anyMatch(item -> ItemStack.isSameItemSameComponents(item, stack)),
+				(bag, box) -> {
+					for (int i = 0; i < BundleInventory.BOX_SIZE; i++) {
+						if (ItemStack.isSameItemSameComponents(box.getSlot(i).getItem(), stack)) {
+							//#if MC >= 260100
+							ShulkerTransfer.click(box, i, 1, ContainerInput.THROW);
+							//#else
+							//$$ ShulkerTransfer.click(box, i, 1, ClickType.THROW);
+							//#endif
+						}
+					}
+				}, null);
+	}
+
+	@Override
 	void collect(List<Entry> matches) {
 		ItemStack carried = menu.getCarried().copy();
 		if (!carried.isStackable() || carried.getCount() >= carried.getMaxStackSize()) {
